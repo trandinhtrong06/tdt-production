@@ -1,0 +1,72 @@
+rules_version = '2';
+// TĐT Production: luật bảo mật Firestore.
+// - Chỉ người đã đăng nhập (Gmail) mới đọc/ghi được.
+// - Dữ liệu dự án chỉ thành viên của dự án đọc/ghi được.
+// - Vào dự án cần mã tham gia, được kiểm tra ngay tại đây (máy chủ), không thể lách từ trình duyệt.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function proj(pid) { return /databases/$(db)/documents/projects/$(pid); }
+    function isOwner(pid) { return exists(proj(pid)) && get(proj(pid)).data.ownerId == request.auth.uid; }
+    function isMember(pid) { return exists(/databases/$(db)/documents/projects/$(pid)/members/$(request.auth.uid)); }
+    function ok(pid) { return signedIn() && (isMember(pid) || isOwner(pid)); }
+
+    // Tên + ảnh hiển thị (ai đăng nhập cũng đọc được, chỉ tự sửa của mình)
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Dữ liệu riêng của từng người: danh sách dự án đã vào, mã tham gia mình là chủ
+    match /users/{uid}/{coll}/{id} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Tra cứu mã tham gia -> dự án. Chỉ "get" từng mã, không liệt kê được.
+    match /joinCodes/{key} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid;
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+    }
+
+    match /projects/{pid} {
+      allow get: if ok(pid);
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if ok(pid) && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      match /members/{uid} {
+        allow read: if ok(pid);
+        // Chủ dự án tự thêm mình; người khác phải gửi đúng "proof" khớp mã tham gia
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['uid','dept','role','owner','joinedAt','proof'])
+          && (
+            (request.resource.data.owner == true && isOwner(pid))
+            || (request.resource.data.owner == false
+                && request.resource.data.proof == get(/databases/$(db)/documents/projects/$(pid)/private/join).data.hash)
+          );
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.owner == resource.data.owner;
+        allow delete: if signedIn() && (request.auth.uid == uid || isOwner(pid));
+      }
+
+      // Mã băm của mã tham gia: client không đọc được, chỉ chủ dự án ghi
+      match /private/{doc} {
+        allow read: if false;
+        allow write: if signedIn() && isOwner(pid);
+      }
+
+      // Nội dung dự án
+      match /{coll}/{doc} {
+        allow read, write: if ok(pid) && coll in ['cats','days','shots','people','scenes'];
+        // Chat: mỗi người chỉ gửi tin dưới tên mình; xoá tin của mình, chủ dự án xoá được mọi tin
+        allow read: if ok(pid) && coll.matches('ch-.*');
+        allow create: if ok(pid) && coll.matches('ch-.*') && request.resource.data.from == request.auth.uid;
+        allow delete: if ok(pid) && coll.matches('ch-.*') && (resource.data.from == request.auth.uid || isOwner(pid));
+      }
+    }
+  }
+}
