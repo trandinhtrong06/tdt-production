@@ -10,6 +10,9 @@ service cloud.firestore {
     function proj(pid) { return /databases/$(db)/documents/projects/$(pid); }
     function isOwner(pid) { return exists(proj(pid)) && get(proj(pid)).data.ownerId == request.auth.uid; }
     function isMember(pid) { return exists(/databases/$(db)/documents/projects/$(pid)/members/$(request.auth.uid)); }
+    function canSched(pid) {
+      return isMember(pid) && get(/databases/$(db)/documents/projects/$(pid)/members/$(request.auth.uid)).data.get('canSchedule', false) == true;
+    }
     function ok(pid) { return signedIn() && (isMember(pid) || isOwner(pid)); }
 
     // Tên + ảnh hiển thị (ai đăng nhập cũng đọc được, chỉ tự sửa của mình)
@@ -48,8 +51,13 @@ service cloud.firestore {
             || (request.resource.data.owner == false
                 && request.resource.data.proof == get(/databases/$(db)/documents/projects/$(pid)/private/join).data.hash)
           );
-        allow update: if signedIn() && request.auth.uid == uid
-          && request.resource.data.owner == resource.data.owner;
+        // Tự sửa bộ phận/vai trò của mình; riêng quyền chỉnh giờ call (canSchedule) chỉ chủ dự án đổi được
+        allow update: if signedIn() && request.resource.data.owner == resource.data.owner
+          && (
+            isOwner(pid)
+            || (request.auth.uid == uid
+                && request.resource.data.get('canSchedule', false) == resource.data.get('canSchedule', false))
+          );
         allow delete: if signedIn() && (request.auth.uid == uid || isOwner(pid));
       }
 
@@ -61,7 +69,10 @@ service cloud.firestore {
 
       // Nội dung dự án
       match /{coll}/{doc} {
-        allow read, write: if ok(pid) && coll in ['cats','days','shots','people','scenes'];
+        allow read, write: if ok(pid) && coll in ['cats','shots','people','scenes','meets'];
+        // Lịch quay (giờ call): chủ dự án hoặc người được ủy quyền mới sửa được
+        allow read: if ok(pid) && coll == 'days';
+        allow write: if ok(pid) && coll == 'days' && (isOwner(pid) || canSched(pid));
         // Chat: mỗi người chỉ gửi tin dưới tên mình; xoá tin của mình, chủ dự án xoá được mọi tin
         allow read: if ok(pid) && coll.matches('ch-.*');
         allow create: if ok(pid) && coll.matches('ch-.*') && request.resource.data.from == request.auth.uid;

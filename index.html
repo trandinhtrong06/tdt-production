@@ -465,13 +465,14 @@ const IC={
   'kich-ban':'<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
   'storyboard':'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
   'lich-quay':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  'hop':'<rect x="2.500" y="6" width="13" height="12" rx="2.500"/><path d="M15.500 10.500l6-3.500v10l-6-3.500"/>',
   'shot-list':'<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
   'ngan-sach':'<circle cx="12" cy="12" r="9"/><path d="M14.8 9a3 3 0 0 0-2.8-1.5c-1.7 0-3 1-3 2.3 0 3.2 6 1.7 6 4.7 0 1.3-1.3 2.3-3 2.3a3.200 3.200 0 0 1-3-1.600M12 6v1.500M12 16.500V18"/>',
   'doan-phim':'<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6M16 4.600a3.500 3.500 0 0 1 0 6.800M18.500 14.300c1.800.9 3 2.700 3 5.700"/>'
 };
-const TABS=[['tong-quan','Tổng quan'],['trao-doi','Trao đổi'],['kich-ban','Kịch bản'],['storyboard','Storyboard'],['lich-quay','Lịch quay'],['shot-list','Shot list'],['ngan-sach','Ngân sách'],['doan-phim','Đoàn phim']];
+const TABS=[['tong-quan','Tổng quan'],['trao-doi','Trao đổi'],['kich-ban','Kịch bản'],['storyboard','Storyboard'],['lich-quay','Lịch quay'],['hop','Họp'],['shot-list','Shot list'],['ngan-sach','Ngân sách'],['doan-phim','Đoàn phim']];
 const TABKEYS=TABS.map(t=>t[0]);
-const COLL=['cats','days','shots','people','scenes'];
+const COLL=['cats','days','shots','people','scenes','meets'];
 const DEPTS=['Production','Agency & Client','Cast','Camera','G&E','Art & Wardrobe','Sound','Khác'];
 const SIZES=['ECU','CU','MCU','MS','MWS','WS','EWS','OTS','POV','Insert'];
 const STATUS={todo:['Chờ quay','s-todo'],done:['Đã quay','s-done'],pickup:['Quay lại','s-pickup']};
@@ -513,7 +514,7 @@ function makeMemDb(){
 let DB=null,USER=null,ASSETS=null,DL=null,readOnly=false,local=false,slow=false;
 const FB=!!window.__fbSignOut;
 let MYID=null,NAMES={},J=new Set(),CODES={},MEM=[],MSGS=[],chatSub=null,chatKey='',loadedJ=false;
-let P=[],loadedP=false,curPid=null,C={cats:[],days:[],shots:[],people:[],scenes:[]},L={},subs=[];
+let P=[],loadedP=false,curPid=null,C={cats:[],days:[],shots:[],people:[],scenes:[],meets:[]},L={},subs=[];
 const ui={sbScene:'all',shotDay:'all',shotSt:'all',dept:'all',dayId:null,open:{},scriptMode:'list',viewer:null,chan:'chung',draft:{}};
 let pending=0,saveState='idle';
 
@@ -688,7 +689,7 @@ function scheduleRender(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;render
 function subErr(e){slow=true;toast(errText(e));scheduleRender()}
 function openProject(pid){
   subs.forEach(u=>{try{u()}catch(e){}});subs=[];
-  C={cats:[],days:[],shots:[],people:[],scenes:[]};L={};MEM=[];curPid=pid;const gen=++openGen;
+  C={cats:[],days:[],shots:[],people:[],scenes:[],meets:[]};L={};MEM=[];curPid=pid;const gen=++openGen;
   Object.assign(ui,{dayId:null,sbScene:'all',shotDay:'all',shotSt:'all',dept:'all',viewer:null,chan:'chung'});
   if(!pid||!DB)return;
   subs.push(DB.collection(`projects/${pid}/members`).onSnapshot(snap=>{if(gen!==openGen)return;MEM=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loadNames(MEM.map(x=>x.id));scheduleRender()},noop));
@@ -759,7 +760,7 @@ function render(){
   else if(!m){body='<div class="card"><div class="empty">Không tìm thấy dự án này. Có thể nó đã bị xoá.</div><div class="actions"><button class="btn primary" data-act="home">Về danh sách dự án</button></div></div>'}
   else if(!canAccess(m)){body=viewGate(m)}
   else if(!allLoaded()){h+=tabsHtml(r.tab);body=`<div class="card empty">${slow?'Chưa tải được toàn bộ dự án.':'Đang tải dự án…'}</div>`}
-  else{h+=tabsHtml(r.tab);const V={'tong-quan':vOverview,'trao-doi':vChat,'kich-ban':vScript,'storyboard':vBoard,'lich-quay':vSchedule,'shot-list':vShots,'ngan-sach':vBudget,'doan-phim':vPeople};body=V[r.tab]()}
+  else{h+=tabsHtml(r.tab);const V={'tong-quan':vOverview,'trao-doi':vChat,'kich-ban':vScript,'storyboard':vBoard,'lich-quay':vSchedule,'hop':vMeet,'shot-list':vShots,'ngan-sach':vBudget,'doan-phim':vPeople};body=V[r.tab]()}
   h+=`<main class="wrap">${banner}${body}</main>`;
   $('#app').innerHTML=h;
   const sc=document.querySelector('nav.tabs .scroll');
@@ -887,7 +888,7 @@ function vSchedule(){
   h+=`<div class="sub-h"><span>Cast &amp; crew (${called.length})</span></div>`;
   if(!called.length)h+='<div class="empty">Chưa có ai được gọi cho ngày này.</div>';
   DEPTS.forEach(dep=>{const g=called.filter(p=>p.dept===dep);if(!g.length)return;h+=`<div class="dept">${esc(dep)}</div><div class="sched">${g.map(p=>`<div><time>${esc(p.call||d.crewCall||'--:--')}</time><span>${esc(p.name)} <span class="note">· ${esc(p.role)}${p.phone?' · '+esc(p.phone):''}</span></span></div>`).join('')}</div>`});
-  h+=`<div class="actions" style="margin-top:16px"><button class="btn primary" data-act="edit-day" data-id="${d.id}">Sửa ngày</button><button class="btn" data-act="copy-sheet" data-id="${d.id}">Sao chép call sheet</button></div></section>`;
+  h+=`<div class="actions" style="margin-top:16px">${canSched()?`<button class="btn primary" data-act="edit-day" data-id="${d.id}">Sửa ngày</button>`:'<span class="note">Giờ call do '+esc(schedWho()||'chủ dự án')+' quản lý</span>'}<button class="btn" data-act="copy-sheet" data-id="${d.id}">Sao chép call sheet</button></div></section>`;
   return h;
 }
 
@@ -1088,8 +1089,8 @@ function editCat(id){
 function editPerson(id){
   const p=id?C.people.find(x=>x.id===id):{name:'',role:'',dept:'Production',phone:'',email:'',call:'',days:sortedDays().map(d=>d.id)};
   openForm({title:id?'Sửa thông tin':'Thêm người',values:p,onDelete:id?()=>removeItem('people',id):null,
-    fields:[{k:'name',label:'Họ tên',req:true},{k:'role',label:'Vai trò'},{k:'dept',t:'select',label:'Bộ phận',opts:DEPTS.map(d=>[d,d])},{k:'phone',label:'Số điện thoại',half:true},{k:'email',label:'Email',half:true},{k:'call',t:'time',label:'Giờ gọi riêng (để trống = giờ đoàn)'},{k:'days',t:'checks',label:'Có mặt các ngày',opts:dayOpts()}],
-    onSave:v=>saveItem('people',Object.assign({id:p.id},v))});
+    fields:[{k:'name',label:'Họ tên',req:true},{k:'role',label:'Vai trò'},{k:'dept',t:'select',label:'Bộ phận',opts:DEPTS.map(d=>[d,d])},{k:'phone',label:'Số điện thoại',half:true},{k:'email',label:'Email',half:true},...(canSched()?[{k:'call',t:'time',label:'Giờ gọi riêng (để trống = giờ đoàn)'}]:[]),{k:'days',t:'checks',label:'Có mặt các ngày',opts:dayOpts()}],
+    onSave:v=>saveItem('people',Object.assign({id:p.id,call:p.call||''},v))});
 }
 
 /* ----- khung xem storyboard ----- */
@@ -1186,6 +1187,11 @@ async function hashCode(pid,code){
 const canAccess=m=>FB||!m.codeHash||J.has(m.id);
 const isOwner=m=>!!MYID&&m.ownerId===MYID;
 const myMember=()=>MEM.find(x=>x.id===MYID);
+/* Quyền chỉnh giờ call: chủ dự án, hoặc người được chủ dự án ủy quyền (ví dụ Trợ lý đạo diễn). Dự án thử (không đăng nhập) ai cũng sửa được. */
+const canSched=()=>{const m=meta();if(!m||!m.ownerId||!MYID)return true;if(isOwner(m))return true;const me=myMember();return !!(me&&me.canSchedule)};
+const NOSCHED='Chỉ chủ dự án hoặc người được ủy quyền (ví dụ trợ lý đạo diễn) mới sửa được lịch & giờ call.';
+function schedWho(){const ids=MEM.filter(x=>x.owner||x.canSchedule).map(x=>NAMES[x.id]||'').filter(Boolean);return ids.join(', ')}
+function togSched(id){const m=meta();if(!m||!isOwner(m))return;const x=MEM.find(z=>z.id===id);if(!x||x.owner)return;dbUpdate(`projects/${curPid}/members/${id}`,{canSchedule:!x.canSchedule}).then(()=>toast(x.canSchedule?'Đã thu hồi quyền chỉnh giờ call.':'Đã ủy quyền chỉnh giờ call.'))}
 async function loadNames(ids){
   if(!USER||!USER.profiles)return;
   const need=Array.from(new Set(ids.filter(i=>i&&!(i in NAMES))));if(!need.length)return;
@@ -1287,7 +1293,8 @@ function membersCard(m){
   const own=isOwner(m),list=MEM.slice().sort((a,b)=>num(a.joinedAt)-num(b.joinedAt));
   let h=`<section class="card"><div class="card-h"><h2>Thành viên (${list.length})</h2>${myMember()?'<button class="btn small" data-act="edit-me">Bộ phận của tôi</button>':''}</div>`;
   if(!list.length)h+='<div class="empty">Chưa có thành viên nào tham gia bằng mã.</div>';
-  else h+=list.map(x=>`<div class="mrow">${avatar(x.id)}<div style="min-width:0;flex:1"><div style="font-weight:600">${esc(NAMES[x.id]||'Thành viên')}${x.id===MYID?' <span class="tag blue">Bạn</span>':''}${x.owner?' <span class="tag ok">Chủ dự án</span>':''}</div><div class="note">${esc([x.dept,x.role].filter(Boolean).join(' · '))}</div></div></div>`).join('');
+  else h+=list.map(x=>`<div class="mrow">${avatar(x.id)}<div style="min-width:0;flex:1"><div style="font-weight:600">${esc(NAMES[x.id]||'Thành viên')}${x.id===MYID?' <span class="tag blue">Bạn</span>':''}${x.owner?' <span class="tag ok">Chủ dự án</span>':''}${x.canSchedule?' <span class="tag blue">Chỉnh giờ call</span>':''}</div><div class="note">${esc([x.dept,x.role].filter(Boolean).join(' · '))}</div></div>${own&&!x.owner?`<button class="btn small" data-act="toggle-sched" data-id="${x.id}">${x.canSchedule?'Thu hồi':'Ủy quyền giờ call'}</button>`:''}</div>`).join('');
+  h+='<div class="note" style="margin-top:10px">Chỉ chủ dự án sửa được giờ call. Bấm “Ủy quyền giờ call” để giao quyền này cho trợ lý đạo diễn hoặc người bạn tin.</div>';
   if(m.codeHash||FB){
     if(own&&CODES[m.id])h+=`<div class="codebox"><div><div class="note">Mã tham gia</div><b>${esc(showCode(CODES[m.id]))}</b></div><div class="actions"><button class="btn small" data-act="copy-code">Sao chép</button><button class="btn small" data-act="new-code">Đổi mã</button></div></div>`;
     else h+='<div class="note" style="margin-top:12px">Hỏi chủ dự án để lấy mã tham gia dự án này.</div>';
@@ -1297,6 +1304,30 @@ function membersCard(m){
 }
 function viewGate(m){
   return`<section class="card hero"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="18" y="42" width="60" height="42" rx="10" fill="var(--p1)" stroke="var(--accent)" stroke-width="3"/><path d="M32 42V32a16 16 0 0 1 32 0v10" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="63" r="6" fill="var(--accent)"/></svg><h2>Dự án cần mã tham gia</h2><div class="note">Nhập mã mà chủ dự án đã gửi cho team của bạn để vào ${esc(m.title||'dự án')}.</div><div class="joinbox" style="width:100%"><input id="gateCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="Mã tham gia" aria-label="Mã tham gia"><button class="btn primary" data-act="gate-join" data-id="${esc(m.id)}">Vào dự án</button></div></section>`;
+}
+
+
+/* ================= họp video (Jitsi Meet) ================= */
+const roomUrl=key=>{const n=(NAMES[MYID]||'').trim();return`https://meet.jit.si/TDT-${curPid}-${key}#config.prejoinPageEnabled=false${n?'&userInfo.displayName='+encodeURIComponent('"'+n.replace(/"/g,'')+'"'):''}`};
+const roomName=key=>{const c=CHANS().find(x=>x.key===key);return c?c.name:'Chung'};
+function openRoom(key){const w=window.open(roomUrl(key),'_blank','noopener');if(!w)location.href=roomUrl(key)}
+function meetNow(key){
+  key=key||'chung';openRoom(key);
+  if(MYID&&!readOnly)dbSet(`projects/${curPid}/ch-${key}/${uid()}`,{t:Date.now(),from:MYID,text:'📹 Đang họp video, vào cùng nhé: '+roomUrl(key).split('#')[0]});
+}
+function meetJoin(id){const x=C.meets.find(z=>z.id===id);openRoom(x&&x.room?x.room:'chung')}
+function editMeet(id){
+  const x=id?C.meets.find(z=>z.id===id):{title:'',date:new Date().toISOString().slice(0,10),time:'09:00',room:'chung',note:''};
+  openForm({title:id?'Sửa cuộc họp':'Lên lịch họp',values:x,onDelete:id?()=>removeItem('meets',id):null,
+    fields:[{k:'title',label:'Nội dung họp (ví dụ: Pre-production meeting)',req:true},{k:'date',t:'date',label:'Ngày',half:true},{k:'time',t:'time',label:'Giờ',half:true},{k:'room',t:'select',label:'Phòng họp',opts:CHANS().map(c=>[c.key,c.name])},{k:'note',t:'area',rows:3,label:'Ghi chú / nội dung cần bàn'}],
+    onSave:v=>saveItem('meets',Object.assign({id:x.id},v))});
+}
+function vMeet(){
+  const chs=CHANS(),ms=C.meets.slice().sort((a,b)=>((a.date||'9')+(a.time||'')).localeCompare((b.date||'9')+(b.time||'')));
+  let h=`<section class="card"><div class="card-h"><h2>Họp video</h2></div><p class="note" style="margin:0 0 12px">Bấm để vào phòng họp ngay, cả đoàn cùng thấy link trong kênh trao đổi. Dùng được trên điện thoại và máy tính, không cần cài thêm.</p><div class="actions"><button class="btn primary" data-act="meet-now" data-v="chung">Họp cả đoàn ngay</button></div><div class="note" style="margin:14px 0 8px">Họp riêng theo bộ phận</div><div class="actions">${chs.filter(c=>c.key!=='chung').map(c=>`<button class="btn small" data-act="meet-now" data-v="${esc(c.key)}">${esc(c.name)}</button>`).join('')}</div></section>`;
+  h+=`<section class="card"><div class="card-h"><h2>Lịch họp</h2><button class="btn small" data-act="add-meet">+ Lên lịch</button></div>`;
+  h+=ms.length?`<div class="list">${ms.map(x=>`<div class="row" tabindex="0" role="button" data-act="edit-meet" data-id="${x.id}"><div class="body"><div class="t">${esc(x.title||'Cuộc họp')}</div><div class="m">${esc(x.date?dShort(x.date):'')}${x.time?' · '+esc(x.time):''} · ${esc(roomName(x.room))}${x.note?' · '+esc(x.note):''}</div></div><button class="btn small primary" data-act="meet-join" data-id="${x.id}">Vào họp</button></div>`).join('')}</div>`:'<div class="empty">Chưa có lịch họp nào.</div>';
+  return h+'</section>';
 }
 
 /* ================= chat theo kênh ================= */
@@ -1329,7 +1360,7 @@ function msgsHtml(){
     const nx=MSGS[i+1],first=lastFrom!==x.from,last=!nx||nx.from!==x.from||(num(nx.t)-num(x.t))>300000||new Date(num(nx.t)).toDateString()!==dk;
     lastFrom=x.from;lastT=num(x.t);
     const big=/^(\p{Extended_Pictographic}|‍|️|\s){1,8}$/u.test(x.text||'');
-    out+=`<div class="msg ${mine?'mine':'other'}${first?' first':''}${last?' last':''}">${mine?'':(last?avatar(x.from):'<span class="av sp"></span>')}<div class="col">${(!mine&&first)?`<div class="who">${esc(NAMES[x.from]||'Thành viên')}${mem&&mem.dept?` <span class="dp">· ${esc(mem.dept)}</span>`:''}</div>`:''}<div class="bub${big?' big':''}${last?' tail':''}"><span class="txt">${esc(x.text)}</span></div>${(mine||(m&&isOwner(m)))&&last?`<button class="dl" data-act="del-msg" data-id="${esc(x.id)}">Xoá</button>`:''}</div></div>`;
+    out+=`<div class="msg ${mine?'mine':'other'}${first?' first':''}${last?' last':''}">${mine?'':(last?avatar(x.from):'<span class="av sp"></span>')}<div class="col">${(!mine&&first)?`<div class="who">${esc(NAMES[x.from]||'Thành viên')}${mem&&mem.dept?` <span class="dp">· ${esc(mem.dept)}</span>`:''}</div>`:''}<div class="bub${big?' big':''}${last?' tail':''}"><span class="txt">${esc(x.text).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">$1</a>')}</span></div>${(mine||(m&&isOwner(m)))&&last?`<button class="dl" data-act="del-msg" data-id="${esc(x.id)}">Xoá</button>`:''}</div></div>`;
   });
   return out;
 }
@@ -1388,8 +1419,13 @@ document.addEventListener('click',e=>{
     case'tab-more':closeForm();go(curPid,id);return;
     case'goto-day':ui.dayId=id;go(curPid,'lich-quay');return;
     case'sel-day':ui.dayId=id;scheduleRender();return;
-    case'add-day':editDay();return;
-    case'edit-day':editDay(id);return;
+    case'add-day':if(!canSched()){toast(NOSCHED);return}editDay();return;
+    case'edit-day':if(!canSched()){toast(NOSCHED);return}editDay(id);return;
+    case'toggle-sched':togSched(id);return;
+    case'meet-now':meetNow(t.getAttribute('data-v'));return;
+    case'meet-join':meetJoin(id);return;
+    case'edit-meet':editMeet(id);return;
+    case'add-meet':editMeet();return;
     case'copy-sheet':copyText(sheetText(id),'Đã sao chép call sheet');return;
     case'copy-script':copyText(scriptText(),'Đã sao chép kịch bản');return;
     case'edit-project':editProject();return;
