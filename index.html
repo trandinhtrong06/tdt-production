@@ -362,12 +362,24 @@ button:active,.proj:active{transform:scale(.975)}
 .tp{display:flex;align-items:center;gap:8px}.tp select{flex:1}.tp b{color:var(--muted)}
 .flab{display:block;font:500 12.5px var(--body);color:var(--muted);margin:0 0 6px 2px}
 .sched div.sr{grid-template-columns:30px 44px 1fr;align-items:center}.sched .ring{width:24px;height:24px}
+.bell{margin-left:8px;border:0;background:var(--surface);border-radius:99px;width:34px;height:34px;font-size:16px;cursor:pointer;box-shadow:var(--shadow)}
+.bell.sm{position:absolute;right:0;top:6px;width:30px;height:30px;font-size:14px;margin:0;box-shadow:none;background:transparent}
+.chat-h{position:relative}
+.ub{position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ff3b30;color:#fff;font:700 11px/18px var(--body);font-style:normal;text-align:center}
+.ub.mu{background:#a3a3a3}
+.chb,.tab,nav.nb button{position:relative}
+.nrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)}.nrow .nt{font-weight:600}
+.sw{flex:none;width:50px;height:30px;border-radius:99px;border:0;background:#d8d8d4;position:relative;cursor:pointer;transition:background .2s}
+.sw i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .2s}
+.sw[aria-checked=true]{background:#34c759}.sw[aria-checked=true] i{transform:translateX(20px)}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
 <meta name="theme-color" content="#f6f6f4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TĐT Production">
 </head>
@@ -517,7 +529,7 @@ function makeMemDb(){
 /* ================= trạng thái ================= */
 let DB=null,USER=null,ASSETS=null,DL=null,readOnly=false,local=false,slow=false;
 const FB=!!window.__fbSignOut;
-let MYID=null,NAMES={},J=new Set(),CODES={},MEM=[],MSGS=[],chatSub=null,chatKey='',loadedJ=false;
+let lastWrite=0,MYID=null,NAMES={},J=new Set(),CODES={},MEM=[],MSGS=[],chatSub=null,chatKey='',loadedJ=false;
 let P=[],loadedP=false,curPid=null,C={cats:[],days:[],shots:[],people:[],scenes:[],meets:[]},L={},subs=[];
 const ui={sbScene:'all',shotDay:'all',shotSt:'all',dept:'all',dayId:null,open:{},scriptMode:'list',viewer:null,chan:'chung',draft:{}};
 let pending=0,saveState='idle';
@@ -669,7 +681,7 @@ function errText(e){const c=e&&e.code;
 function track(p){pending++;setSave('saving');return p.then(()=>{pending--;if(!pending)setSave('saved')},e=>{pending--;setSave('err');toast(errText(e))})}
 const chain={};
 function serial(path,fn){const prev=chain[path]||Promise.resolve();const n=prev.then(fn,fn);chain[path]=n.catch(noop);return n}
-function guard(){if(readOnly){toast('Bạn chỉ có quyền xem.');return true}return false}
+function guard(){lastWrite=Date.now();if(readOnly){toast('Bạn chỉ có quyền xem.');return true}return false}
 function dbSet(path,data){if(guard())return Promise.resolve();return track(serial(path,()=>DB.doc(path).set(clean(data))))}
 function dbUpdate(path,data){if(guard())return Promise.resolve();return track(serial(path,()=>DB.doc(path).update(clean(data))))}
 function dbDel(path){if(guard())return Promise.resolve();return track(serial(path,()=>DB.doc(path).delete()))}
@@ -708,7 +720,7 @@ function openProject(pid){
   if(!pid||!DB)return;
   subs.push(DB.collection(`projects/${pid}/members`).onSnapshot(snap=>{if(gen!==openGen)return;MEM=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loadNames(MEM.map(x=>x.id));scheduleRender()},noop));
   COLL.forEach(n=>{
-    subs.push(DB.collection(`projects/${pid}/${n}`).onSnapshot(snap=>{if(gen!==openGen)return;C[n]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));L[n]=true;scheduleRender()},e=>{if(gen!==openGen)return;L[n]=true;subErr(e)}));
+    subs.push(DB.collection(`projects/${pid}/${n}`).onSnapshot(snap=>{if(gen!==openGen)return;const nw=snap.docs.map(d=>Object.assign({id:d.id},d.data()));if(L[n]&&(n==='days'||n==='meets'))calDiff(n,C[n],nw);C[n]=nw;L[n]=true;scheduleRender()},e=>{if(gen!==openGen)return;L[n]=true;subErr(e)}));
   });
 }
 function watchProjectsFB(){
@@ -736,7 +748,7 @@ function route(){const r=parseHash();if(r.pid!==curPid)openProject(r.pid);watchC
 /* ================= khung giao diện ================= */
 const LOGO='<span class="wm"><b>TĐT</b><i>Production</i></span>';
 function headerHtml(r,m){
-  let h=`<header class="top"><div class="wrap"><div class="brandbar"><span class="brand">${LOGO}</span>${pillHtml()}</div>`;
+  let h=`<header class="top"><div class="wrap"><div class="brandbar"><span class="brand">${LOGO}</span>${pillHtml()}${r.pid&&MYID?`<button class="bell" data-act="nf-open" aria-label="Thông báo">${PF.on===false||PF.mp[r.pid]?'🔕':'🔔'}</button>`:''}</div>`;
   if(!r.pid)h+='<h1 class="lt">Dự án</h1><div class="sub">Mỗi dự án có kênh trao đổi riêng, cả đoàn cùng xem và sửa.</div>';
   else{h+='<button class="back" data-act="home">‹ Tất cả dự án</button>';
     if(m){
@@ -779,6 +791,7 @@ function render(){
   $('#app').innerHTML=h;
   const sc=document.querySelector('nav.tabs .scroll');
   if(sc){sc.scrollLeft=sl;const a=sc.querySelector('[aria-current]');if(a&&!sl){sc.scrollLeft=Math.max(0,a.offsetLeft-sc.clientWidth/2+a.clientWidth/2)}}
+  watchAll();updateBadge();if(parseHash().tab==='trao-doi'&&curPid&&unread(ui.chan))markRead(ui.chan);
   const nt=$('#cmsg');
   if(nt){nt.value=ui.draft[ui.chan]||'';grow(nt);syncSend();if(foc){nt.focus();nt.setSelectionRange(nt.value.length,nt.value.length)}}
 }
@@ -1346,6 +1359,88 @@ function vMeet(){
   return h+'</section>';
 }
 
+
+/* ================= thông báo (kiểu Zalo: bật/tắt toàn bộ, theo dự án, theo kênh) ================= */
+const PK='tdt.prefs',RK='tdt.read';
+let PF=(()=>{try{return Object.assign({on:true,sound:true,mp:{},mc:{}},JSON.parse(localStorage.getItem(PK)||'{}'))}catch(e){return{on:true,sound:true,mp:{},mc:{}}}})();
+let RD=(()=>{try{return JSON.parse(localStorage.getItem(RK)||'{}')}catch(e){return{}}})();
+const savePF=()=>{try{localStorage.setItem(PK,JSON.stringify(PF))}catch(e){}};
+const saveRD=()=>{try{localStorage.setItem(RK,JSON.stringify(RD))}catch(e){}};
+let CHM={},chSubs=[],chAllKey='';
+const rdKey=(pid,k)=>pid+'|'+k;
+const unread=k=>{const r=RD[rdKey(curPid,k)]||0;return(CHM[k]||[]).filter(x=>x.from!==MYID&&num(x.t)>r).length};
+const muted=k=>PF.on===false||!!PF.mp[curPid]||(k&&!!PF.mc[rdKey(curPid,k)]);
+const viewing=k=>!document.hidden&&parseHash().tab==='trao-doi'&&ui.chan===k;
+function markRead(k){if(!curPid)return;const a=CHM[k]||[];RD[rdKey(curPid,k)]=a.length?Math.max(...a.map(x=>num(x.t))):Date.now();saveRD()}
+function totalUnread(){return CHANS().reduce((n,c)=>n+(muted(c.key)?0:unread(c.key)),0)}
+function beep(){if(!PF.sound)return;try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const c=new A(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.25);o.start();o.stop(c.currentTime+.26)}catch(e){}}
+function notify(o){
+  beep();
+  if(document.hidden&&'Notification' in window&&Notification.permission==='granted'){
+    const opt={body:o.body,tag:o.tag,icon:'icon-192.png',data:{hash:o.hash||''}};
+    try{
+      if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration)navigator.serviceWorker.getRegistration().then(r=>{if(r)r.showNotification(o.title,opt);else{const n=new Notification(o.title,opt);n.onclick=()=>{window.focus();if(o.hash)location.hash=o.hash}}}).catch(()=>{});
+      else{const n=new Notification(o.title,opt);n.onclick=()=>{window.focus();if(o.hash)location.hash=o.hash}}
+    }catch(e){}
+  }else toast(o.title+': '+o.body);
+}
+function updateBadge(){const n=totalUnread();document.title=(n?'('+n+') ':'')+'TĐT Production';document.querySelectorAll('.chb[data-v]').forEach(b=>{const k=b.getAttribute('data-v'),u=unread(k);b.querySelector('.ub')&&b.querySelector('.ub').remove();if(u&&ui.chan!==k){const i=document.createElement('i');i.className='ub'+(muted(k)?' mu':'');i.textContent=u>99?'99+':u;b.appendChild(i)}});
+  document.querySelectorAll('[data-act=tab][data-id=trao-doi],nav.nb [data-id=trao-doi]').forEach(b=>{b.querySelector('.ub')&&b.querySelector('.ub').remove();if(n&&parseHash().tab!=='trao-doi'){const i=document.createElement('i');i.className='ub';i.textContent=n>99?'99+':n;b.appendChild(i)}})}
+function watchAll(){
+  const m=meta(),key=(curPid&&DB&&MYID&&m&&canAccess(m))?curPid+'|'+CHANS().map(c=>c.key).join(','):'';
+  if(key===chAllKey)return;
+  chSubs.forEach(u=>{try{u()}catch(e){}});chSubs=[];chAllKey=key;CHM={};
+  if(!key)return;const pid=curPid;
+  CHANS().forEach(c=>{let first=true;
+    chSubs.push(DB.collection(`projects/${pid}/ch-${c.key}`).orderBy('t','desc').limit(40).onSnapshot(sn=>{
+      if(pid!==curPid)return;
+      const oldIds=new Set((CHM[c.key]||[]).map(x=>x.id));
+      const arr=sn.docs.map(d=>Object.assign({id:d.id},d.data())).reverse();CHM[c.key]=arr;
+      const rk=rdKey(pid,c.key);
+      if(first){first=false;if(!(rk in RD)){RD[rk]=arr.length?Math.max(...arr.map(x=>num(x.t))):Date.now();saveRD()}updateBadge();return}
+      const fresh=arr.filter(x=>!oldIds.has(x.id)&&x.from!==MYID);
+      if(fresh.length&&!viewing(c.key)&&!muted(c.key)){
+        const x=fresh[fresh.length-1];loadNames(fresh.map(z=>z.from));
+        notify({title:(c.key==='chung'?'':c.name+' · ')+((meta()&&meta().title)||'TĐT Production'),body:(NAMES[x.from]||'Thành viên')+': '+x.text,tag:'ch-'+c.key,hash:`p-${pid}-trao-doi`});
+      }
+      if(viewing(c.key))markRead(c.key);
+      updateBadge();
+    },noop))});
+}
+function calDiff(n,old,nw){
+  if(Date.now()-lastWrite<4000||muted(null))return;
+  const oi=Object.fromEntries(old.map(x=>[x.id,x])),T=(meta()&&meta().title)||'TĐT Production';
+  nw.forEach(x=>{const o=oi[x.id];
+    if(n==='days'){
+      if(!o)notify({title:T,body:'Thêm ngày quay '+(x.date?dShort(x.date):''),tag:'day-'+x.id,hash:`p-${curPid}-lich-quay`});
+      else if(['crewCall','shootStart','lunch','wrap','date','location'].some(k=>(o[k]||'')!==(x[k]||'')))notify({title:T,body:'Lịch quay thay đổi: '+(x.date?dShort(x.date):'')+(x.crewCall?' · tập trung '+x.crewCall:'')+(x.location?' · '+x.location:''),tag:'day-'+x.id,hash:`p-${curPid}-lich-quay`});
+    }else if(n==='meets'&&!o)notify({title:T,body:'Lịch họp mới: '+(x.title||'')+(x.date?' · '+dShort(x.date):'')+(x.time?' '+x.time:''),tag:'meet-'+x.id,hash:`p-${curPid}-hop`});
+  });
+}
+function openNotif(){
+  const m=meta(),perm=('Notification' in window)?Notification.permission:'unsupported';
+  const sw=(act,on,extra)=>`<button class="sw" role="switch" aria-checked="${on}" data-act="${act}"${extra||''}><i></i></button>`;
+  const row=(t,sub,ctl)=>`<div class="nrow"><div><div class="nt">${t}</div>${sub?`<div class="note">${sub}</div>`:''}</div>${ctl}</div>`;
+  let b=row('Thông báo trên thiết bị này',perm==='granted'?'Đã cho phép':perm==='denied'?'Trình duyệt đang chặn. Mở cài đặt trang web để cho phép lại.':perm==='unsupported'?'Thiết bị này không hỗ trợ thông báo hệ thống (vẫn có thông báo trong app).':'Bấm bật để cho phép nhận thông báo',sw('nf-master',PF.on!==false&&perm!=='denied'));
+  b+=row('Âm báo','Phát tiếng “ting” khi có tin mới',sw('nf-sound',!!PF.sound));
+  if(m){
+    b+=`<div class="sub-h"><span>Dự án: ${esc(m.title||'')}</span></div>`;
+    b+=row('Tắt thông báo cả dự án','Không báo tin nhắn, lịch quay, lịch họp',sw('nf-proj',!!PF.mp[curPid]));
+    b+=CHANS().map(c=>row(esc(c.name),unread(c.key)?unread(c.key)+' tin chưa đọc':'',sw('nf-ch',!PF.mc[rdKey(curPid,c.key)],` data-v="${esc(c.key)}"`))).join('');
+  }
+  b+='<div class="note" style="margin-top:12px">Thông báo hoạt động khi app đang mở hoặc chạy nền. iPhone: bấm Chia sẻ → “Thêm vào MH chính” rồi mở app từ biểu tượng đó. Báo khi tắt hẳn app cần thêm dịch vụ máy chủ đẩy thông báo (chưa bật).</div>';
+  $('#modal').hidden=false;document.body.classList.add('lock');
+  $('#modal').innerHTML=`<div class="scrim" data-act="close"></div><div class="sheet more" role="dialog" aria-label="Thông báo"><div class="sheet-h"><h2>Thông báo</h2><button type="button" class="x" data-act="close" aria-label="Đóng">×</button></div><div class="sheet-b">${b}</div></div>`;
+}
+async function nfMaster(){
+  if(PF.on===false){PF.on=true;savePF();
+    if('Notification' in window&&Notification.permission==='default'){try{await Notification.requestPermission()}catch(e){}}
+  }else{PF.on=false;savePF()}
+  openNotif();scheduleRender();
+}
+if('serviceWorker' in navigator){try{if(location.protocol==='https:'&&location.hostname.indexOf('claude')<0)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.hash)location.hash=e.data.hash})}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){const k=ui.chan;if(parseHash().tab==='trao-doi'&&curPid){markRead(k)}updateBadge()}});
+
 /* ================= chat theo kênh ================= */
 const CHANS=()=>[{key:'chung',name:'Chung'}].concat(DEPTS.map(d=>({key:slug(d),name:d}))).concat(Array.isArray(mget('chans',[]))?mget('chans',[]):[]);
 const dayLabel=d=>{const t=new Date(),y=new Date(Date.now()-864e5);return d.toDateString()===t.toDateString()?'Hôm nay':d.toDateString()===y.toDateString()?'Hôm qua':d.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})};
@@ -1389,7 +1484,7 @@ function vChat(){
   const cur2=chs.find(c=>c.key===ui.chan)||chs[0];
   const m=meta();
   let h=`<div class="chs" role="group" aria-label="Kênh trao đổi">${chs.map(c=>`<button class="chb" data-act="chan" data-v="${esc(c.key)}" aria-pressed="${c.key===ui.chan}"><span class="cav" style="background:${c.key==='chung'?'var(--accent)':hue(c.key)};color:${c.key==='chung'?'#fff':'var(--ink)'}">${c.key==='chung'?'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.500" r="3"/><path d="M3 19c0-3 2.700-5 6-5s6 2 6 5M16 5.500a3 3 0 0 1 0 6M18 14.500c2 .6 3 2.200 3 4.500"/></svg>':esc(c.name.trim().slice(0,1).toUpperCase())}</span><span class="cn">${esc(c.name)}${c.key===mine?' •':''}</span></button>`).join('')}<button class="chb" data-act="new-chan"><span class="cav plus">${IC_PLUS}</span><span class="cn">Kênh mới</span></button></div>`;
-  h+=`<section class="chatbox"><div class="chat-h"><b>${esc(cur2.name)}</b><span class="note">${ui.chan==='chung'?esc((m&&m.title)||'Cả dự án')+' · '+MEM.length+' thành viên':'Bộ phận '+esc(cur2.name)}</span></div><div id="msgs" class="msgs">${msgsHtml()}</div></section>`;
+  h+=`<section class="chatbox"><div class="chat-h"><b>${esc(cur2.name)}</b><span class="note">${ui.chan==='chung'?esc((m&&m.title)||'Cả dự án')+' · '+MEM.length+' thành viên':'Bộ phận '+esc(cur2.name)}</span><button class="bell sm" data-act="nf-ch" data-v="${esc(cur2.key)}" aria-label="Tắt/bật thông báo kênh này">${muted(cur2.key)?'🔕':'🔔'}</button></div><div id="msgs" class="msgs">${msgsHtml()}</div></section>`;
   h+=`<div class="composer-w"><div id="emo" class="emo" hidden>${EMO.map(e=>`<button type="button" data-act="emoji" data-v="${e}">${e}</button>`).join('')}</div><div class="composer"><button class="cbtn" data-act="emo-toggle" aria-label="Biểu tượng cảm xúc">${IC_SMILE}</button><textarea id="cmsg" rows="1" placeholder="Tin nhắn" aria-label="Nội dung tin nhắn"></textarea><button class="send like" id="sendBtn" data-act="send-msg" aria-label="Gửi"><span class="ico-like">👍</span><svg class="ico-send" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
   return h;
 }
@@ -1437,6 +1532,11 @@ document.addEventListener('click',e=>{
     case'sel-day':ui.dayId=id;scheduleRender();return;
     case'add-day':if(!canSched()){toast(NOSCHED);return}editDay();return;
     case'edit-day':if(!canSched()){toast(NOSCHED);return}editDay(id);return;
+    case'nf-open':openNotif();return;
+    case'nf-master':nfMaster();return;
+    case'nf-sound':PF.sound=!PF.sound;savePF();openNotif();return;
+    case'nf-proj':PF.mp[curPid]=!PF.mp[curPid];savePF();openNotif();scheduleRender();return;
+    case'nf-ch':{const k=t.getAttribute('data-v'),rk=rdKey(curPid,k);PF.mc[rk]=!PF.mc[rk];savePF();if(!$('#modal').hidden)openNotif();else toast(PF.mc[rk]?'Đã tắt thông báo kênh này':'Đã bật thông báo kênh này');scheduleRender();return}
     case'toggle-scene':e.stopPropagation();toggleScene(id);return;
     case'toggle-sched':togSched(id);return;
     case'meet-now':meetNow(t.getAttribute('data-v'));return;
