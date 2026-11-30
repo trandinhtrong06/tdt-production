@@ -688,7 +688,7 @@ function dbDel(path){if(guard())return Promise.resolve();return track(serial(pat
 const ipath=(n,id)=>`projects/${curPid}/${n}/${id}`;
 let tt=null;
 function touch(){clearTimeout(tt);tt=setTimeout(()=>{if(meta()&&!readOnly){const st=shotStats();serial('projects/'+curPid,()=>DB.doc('projects/'+curPid).update({updatedAt:Date.now(),stats:{scenes:C.scenes.length,doneScenes:sceneStats().d,shots:st.t,done:st.d,days:C.days.length}})).catch(noop)}},2500)}
-function saveItem(n,item){if(!item.id)item.id=uid();touch();return dbSet(ipath(n,item.id),item)}
+function saveItem(n,item){if(!item.id)item.id=uid();touch();if(n==='days'&&item.date)pushNtfy(pjTitle(),'Lịch quay: '+dShort(item.date)+(item.crewCall?' · tập trung '+item.crewCall:'')+(item.location?' · '+item.location:''));if(n==='meets'&&item.title)pushNtfy(pjTitle(),'Lịch họp: '+item.title+(item.date?' · '+dShort(item.date):'')+(item.time?' '+item.time:''));return dbSet(ipath(n,item.id),item)}
 function removeItem(n,id){touch();return dbDel(ipath(n,id))}
 function saveMeta(patch){patch.updatedAt=Date.now();return dbUpdate('projects/'+curPid,patch)}
 
@@ -1342,7 +1342,7 @@ const roomName=key=>{const c=CHANS().find(x=>x.key===key);return c?c.name:'Chung
 function openRoom(key){const w=window.open(roomUrl(key),'_blank','noopener');if(!w)location.href=roomUrl(key)}
 function meetNow(key){
   key=key||'chung';openRoom(key);
-  if(MYID&&!readOnly)dbSet(`projects/${curPid}/ch-${key}/${uid()}`,{t:Date.now(),from:MYID,text:'📹 Đang họp video, vào cùng nhé: '+roomUrl(key).split('#')[0]});
+  if(MYID&&!readOnly){dbSet(`projects/${curPid}/ch-${key}/${uid()}`,{t:Date.now(),from:MYID,text:'📹 Đang họp video, vào cùng nhé: '+roomUrl(key).split('#')[0]});pushNtfy(pjTitle(),(NAMES[MYID]||'Thành viên')+' đang họp video: '+roomUrl(key).split('#')[0])}
 }
 function meetJoin(id){const x=C.meets.find(z=>z.id===id);openRoom(x&&x.room?x.room:'chung')}
 function editMeet(id){
@@ -1417,6 +1417,16 @@ function calDiff(n,old,nw){
     }else if(n==='meets'&&!o)notify({title:T,body:'Lịch họp mới: '+(x.title||'')+(x.date?' · '+dShort(x.date):'')+(x.time?' '+x.time:''),tag:'meet-'+x.id,hash:`p-${curPid}-hop`});
   });
 }
+/* Thông báo đẩy tới điện thoại khi tắt app, qua ntfy.sh (miễn phí, không cần máy chủ riêng) */
+const PT={};
+async function pushTopic(pid){if(PT[pid])return PT[pid];const h=await hashCode(pid,'ntfy-push');return PT[pid]='tdt-'+h.slice(0,24)}
+async function pushNtfy(title,message){
+  if(!MYID||!curPid||local)return;
+  try{const pid=curPid,topic=await pushTopic(pid);
+    fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic,title:String(title).slice(0,100),message:String(message).slice(0,300),click:location.origin+location.pathname+'#p-'+pid+'-trao-doi',tags:['clapper']})}).catch(()=>{});
+  }catch(e){}
+}
+const pjTitle=()=>(meta()&&meta().title)||'TĐT Production';
 function openNotif(){
   const m=meta(),perm=('Notification' in window)?Notification.permission:'unsupported';
   const sw=(act,on,extra)=>`<button class="sw" role="switch" aria-checked="${on}" data-act="${act}"${extra||''}><i></i></button>`;
@@ -1427,6 +1437,10 @@ function openNotif(){
     b+=`<div class="sub-h"><span>Dự án: ${esc(m.title||'')}</span></div>`;
     b+=row('Tắt thông báo cả dự án','Không báo tin nhắn, lịch quay, lịch họp',sw('nf-proj',!!PF.mp[curPid]));
     b+=CHANS().map(c=>row(esc(c.name),unread(c.key)?unread(c.key)+' tin chưa đọc':'',sw('nf-ch',!PF.mc[rdKey(curPid,c.key)],` data-v="${esc(c.key)}"`))).join('');
+  }
+  if(curPid){
+    const tp=PT[curPid];if(!tp)pushTopic(curPid).then(()=>{if(!$('#modal').hidden)openNotif()});
+    b+=`<div class="sub-h"><span>Nhận khi tắt app (điện thoại)</span></div><div class="note">Cài app <b>ntfy</b> (miễn phí) một lần: mở app, bấm +, dán tên chủ đề dưới đây, giữ máy chủ mặc định ntfy.sh. Từ đó tin nhắn, lịch quay, lịch họp sẽ nhảy lên điện thoại như Zalo, kể cả khi tắt app.</div><div class="codebox"><div style="min-width:0"><div class="note">Tên chủ đề của dự án</div><b style="word-break:break-all;font-size:13px">${esc(tp||'đang tạo…')}</b></div><div class="actions"><button class="btn small" data-act="copy-topic">Sao chép</button></div></div><div class="actions" style="margin-top:8px"><a class="btn small" href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">ntfy cho iPhone</a><a class="btn small" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">ntfy cho Android</a></div><div class="note" style="margin-top:8px">Tên chủ đề là bí mật của dự án, chỉ chia sẻ trong đoàn. Nội dung tin được gửi qua máy chủ ntfy.sh. Muốn tắt thông báo thì tắt chủ đề đó trong app ntfy.</div>`;
   }
   b+='<div class="note" style="margin-top:12px">Thông báo hoạt động khi app đang mở hoặc chạy nền. iPhone: bấm Chia sẻ → “Thêm vào MH chính” rồi mở app từ biểu tượng đó. Báo khi tắt hẳn app cần thêm dịch vụ máy chủ đẩy thông báo (chưa bật).</div>';
   $('#modal').hidden=false;document.body.classList.add('lock');
@@ -1495,6 +1509,7 @@ function sendMsg(){
   if(readOnly){toast('Bạn chỉ có quyền xem.');return}
   el.value='';ui.draft[ui.chan]='';grow(el);syncSend();const eb=$('#emo');if(eb)eb.hidden=true;
   dbSet(`projects/${curPid}/ch-${ui.chan}/${uid()}`,{t:Date.now(),from:MYID,text:t.slice(0,2000)});
+  pushNtfy(pjTitle()+(ui.chan==='chung'?'':' · '+roomName(ui.chan)),(NAMES[MYID]||'Thành viên')+': '+t);
   el.focus();
 }
 function delMsg(id){dbDel(`projects/${curPid}/ch-${ui.chan}/${id}`)}
@@ -1532,6 +1547,7 @@ document.addEventListener('click',e=>{
     case'sel-day':ui.dayId=id;scheduleRender();return;
     case'add-day':if(!canSched()){toast(NOSCHED);return}editDay();return;
     case'edit-day':if(!canSched()){toast(NOSCHED);return}editDay(id);return;
+    case'copy-topic':copyText(PT[curPid]||'','Đã sao chép tên chủ đề');return;
     case'nf-open':openNotif();return;
     case'nf-master':nfMaster();return;
     case'nf-sound':PF.sound=!PF.sound;savePF();openNotif();return;
